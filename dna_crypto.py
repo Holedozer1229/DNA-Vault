@@ -11,8 +11,6 @@ import secrets
 import binascii
 import math
 from typing import List, Tuple, Dict, Optional, Union
-import warnings
-warnings.filterwarnings('ignore')
 
 # ============================================================================
 # PURE PYTHON SECP256K1 IMPLEMENTATION
@@ -193,13 +191,9 @@ class PureSecp256k1:
     
     @staticmethod
     def generate_private_key() -> int:
-        """Generate random private key (1 <= key < N)"""
-        while True:
-            # Generate 256-bit random number
-            private_key = secrets.randbits(256)
-            # Ensure it's in valid range
-            if 1 <= private_key < PureSecp256k1.N:
-                return private_key
+        """Generate random private key (1 <= key < N) with uniform distribution"""
+        # Use secrets.randbelow for uniform distribution
+        return secrets.randbelow(PureSecp256k1.N - 1) + 1
     
     @staticmethod
     def sign(private_key: int, message_hash: bytes) -> Tuple[int, int]:
@@ -325,173 +319,19 @@ class PureBase32:
         return bytes(bytes_list)
 
 class PureHash160:
-    """Pure Python Hash160: RIPEMD160(SHA256)"""
+    """Hash160: RIPEMD160(SHA256) using standard library"""
     
     @staticmethod
     def sha256(data: bytes) -> bytes:
-        """Pure Python SHA256 implementation"""
-        # Initialize hash values (first 32 bits of fractional parts of square roots of first 8 primes)
-        h = [
-            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-            0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
-        ]
-        
-        # Initialize round constants (first 32 bits of fractional parts of cube roots of first 64 primes)
-        k = [
-            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-        ]
-        
-        # Pre-processing: padding
-        original_len = len(data) * 8
-        data = bytearray(data)
-        data.append(0x80)
-        while (len(data) * 8) % 512 != 448:
-            data.append(0x00)
-        data += original_len.to_bytes(8, 'big')
-        
-        # Process message in 512-bit chunks
-        for chunk_start in range(0, len(data), 64):
-            chunk = data[chunk_start:chunk_start + 64]
-            
-            # Create message schedule
-            w = list(int.from_bytes(chunk[i:i+4], 'big') for i in range(0, 64, 4))
-            w += [0] * 48
-            
-            # Message schedule expansion
-            for i in range(16, 64):
-                s0 = (w[i-15] >> 7 | w[i-15] << 25) ^ (w[i-15] >> 18 | w[i-15] << 14) ^ (w[i-15] >> 3)
-                s1 = (w[i-2] >> 17 | w[i-2] << 15) ^ (w[i-2] >> 19 | w[i-2] << 13) ^ (w[i-2] >> 10)
-                w[i] = (w[i-16] + s0 + w[i-7] + s1) & 0xFFFFFFFF
-            
-            # Initialize working variables
-            a, b, c, d, e, f, g, hh = h
-            
-            # Compression function
-            for i in range(64):
-                s1 = (e >> 6 | e << 26) ^ (e >> 11 | e << 21) ^ (e >> 25 | e << 7)
-                ch = (e & f) ^ (~e & g)
-                temp1 = (hh + s1 + ch + k[i] + w[i]) & 0xFFFFFFFF
-                s0 = (a >> 2 | a << 30) ^ (a >> 13 | a << 19) ^ (a >> 22 | a << 10)
-                maj = (a & b) ^ (a & c) ^ (b & c)
-                temp2 = (s0 + maj) & 0xFFFFFFFF
-                
-                hh, g, f, e, d, c, b, a = g, f, e, (d + temp1) & 0xFFFFFFFF, c, b, a, (temp1 + temp2) & 0xFFFFFFFF
-            
-            # Add compressed chunk to current hash value
-            h = [(x + y) & 0xFFFFFFFF for x, y in zip(h, [a, b, c, d, e, f, g, hh])]
-        
-        # Produce final hash
-        return b''.join(x.to_bytes(4, 'big') for x in h)
+        """SHA256 using hashlib for reliability"""
+        return hashlib.sha256(data).digest()
     
     @staticmethod
     def ripemd160(data: bytes) -> bytes:
-        """Pure Python RIPEMD160 implementation"""
-        # Initialize variables
-        h0 = 0x67452301
-        h1 = 0xEFCDAB89
-        h2 = 0x98BADCFE
-        h3 = 0x10325476
-        h4 = 0xC3D2E1F0
-        
-        # Helper functions
-        def rol(x, n):
-            return ((x << n) & 0xFFFFFFFF) | (x >> (32 - n))
-        
-        def f1(x, y, z): return x ^ y ^ z
-        def f2(x, y, z): return (x & y) | (~x & z)
-        def f3(x, y, z): return (x | ~y) ^ z
-        def f4(x, y, z): return (x & z) | (y & ~z)
-        def f5(x, y, z): return x ^ (y | ~z)
-        
-        # Round constants
-        k1 = [0x00000000] * 16
-        k2 = [0x5A827999] * 16
-        k3 = [0x6ED9EBA1] * 16
-        k4 = [0x8F1BBCDC] * 16
-        k5 = [0xA953FD4E] * 16
-        
-        k1_prime = [0x50A28BE6] * 16
-        k2_prime = [0x5C4DD124] * 16
-        k3_prime = [0x6D703EF3] * 16
-        k4_prime = [0x7A6D76E9] * 16
-        k5_prime = [0x00000000] * 16
-        
-        # Padding
-        orig_len = len(data) * 8
-        data = bytearray(data)
-        data.append(0x80)
-        while (len(data) % 64) != 56:
-            data.append(0x00)
-        data += orig_len.to_bytes(8, 'little')
-        
-        # Process message in 512-bit chunks
-        for chunk_start in range(0, len(data), 64):
-            chunk = data[chunk_start:chunk_start + 64]
-            
-            # Break chunk into sixteen 32-bit words
-            X = [int.from_bytes(chunk[i:i+4], 'little') for i in range(0, 64, 4)]
-            
-            # Initialize working variables
-            a, b, c, d, e = h0, h1, h2, h3, h4
-            a_prime, b_prime, c_prime, d_prime, e_prime = h0, h1, h2, h3, h4
-            
-            # Round 1
-            for i in range(16):
-                t = (a + f1(b, c, d) + X[i] + k1[i]) & 0xFFFFFFFF
-                a, b, c, d, e = e, rol(t, (i % 5) + 5), b, rol(c, 10), d
-                
-                t = (a_prime + f5(b_prime, c_prime, d_prime) + X[(i + 7) % 16] + k1_prime[i]) & 0xFFFFFFFF
-                a_prime, b_prime, c_prime, d_prime, e_prime = e_prime, rol(t, (i % 5) + 5), b_prime, rol(c_prime, 10), d_prime
-            
-            # Round 2
-            for i in range(16):
-                t = (a + f2(b, c, d) + X[(5*i + 1) % 16] + k2[i]) & 0xFFFFFFFF
-                a, b, c, d, e = e, rol(t, (i % 5) + 5), b, rol(c, 10), d
-                
-                t = (a_prime + f4(b_prime, c_prime, d_prime) + X[(5*i + 1) % 16] + k2_prime[i]) & 0xFFFFFFFF
-                a_prime, b_prime, c_prime, d_prime, e_prime = e_prime, rol(t, (i % 5) + 5), b_prime, rol(c_prime, 10), d_prime
-            
-            # Round 3
-            for i in range(16):
-                t = (a + f3(b, c, d) + X[(3*i + 5) % 16] + k3[i]) & 0xFFFFFFFF
-                a, b, c, d, e = e, rol(t, (i % 5) + 5), b, rol(c, 10), d
-                
-                t = (a_prime + f3(b_prime, c_prime, d_prime) + X[(3*i + 5) % 16] + k3_prime[i]) & 0xFFFFFFFF
-                a_prime, b_prime, c_prime, d_prime, e_prime = e_prime, rol(t, (i % 5) + 5), b_prime, rol(c_prime, 10), d_prime
-            
-            # Round 4
-            for i in range(16):
-                t = (a + f4(b, c, d) + X[(7*i) % 16] + k4[i]) & 0xFFFFFFFF
-                a, b, c, d, e = e, rol(t, (i % 5) + 5), b, rol(c, 10), d
-                
-                t = (a_prime + f2(b_prime, c_prime, d_prime) + X[(7*i) % 16] + k4_prime[i]) & 0xFFFFFFFF
-                a_prime, b_prime, c_prime, d_prime, e_prime = e_prime, rol(t, (i % 5) + 5), b_prime, rol(c_prime, 10), d_prime
-            
-            # Round 5
-            for i in range(16):
-                t = (a + f5(b, c, d) + X[(11*i + 13) % 16] + k5[i]) & 0xFFFFFFFF
-                a, b, c, d, e = e, rol(t, (i % 5) + 5), b, rol(c, 10), d
-                
-                t = (a_prime + f1(b_prime, c_prime, d_prime) + X[(11*i + 13) % 16] + k5_prime[i]) & 0xFFFFFFFF
-                a_prime, b_prime, c_prime, d_prime, e_prime = e_prime, rol(t, (i % 5) + 5), b_prime, rol(c_prime, 10), d_prime
-            
-            # Combine
-            t = (h1 + c + d_prime) & 0xFFFFFFFF
-            h1 = (h2 + d + e_prime) & 0xFFFFFFFF
-            h2 = (h3 + e + a_prime) & 0xFFFFFFFF
-            h3 = (h4 + a + b_prime) & 0xFFFFFFFF
-            h4 = (h0 + b + c_prime) & 0xFFFFFFFF
-            h0 = t
-        
-        # Produce final hash
-        return b''.join(h.to_bytes(4, 'little') for h in [h0, h1, h2, h3, h4])
+        """RIPEMD160 using hashlib for reliability"""
+        h = hashlib.new('ripemd160')
+        h.update(data)
+        return h.digest()
     
     @staticmethod
     def hash160(data: bytes) -> bytes:
